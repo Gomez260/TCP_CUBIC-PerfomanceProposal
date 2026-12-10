@@ -179,6 +179,52 @@ def plot_robustness(runs, out):
             print(f"Gráfico: {dest}")
 
 
+def plot_homogeneous(flows, runs, out):
+    # Cada ponto representa um fluxo individual: vazão em função do RTT mínimo.
+    for algorithm in ("Cubic", "CubicRtt"):
+        selected = [r for r in flows if r["campaign"] == "homogeneos"
+                    and r["algorithm"] == algorithm and r["rtt_min_ms"] is not None]
+        if selected:
+            plt.figure(figsize=(8.5, 5))
+            for delay in DELAYS:
+                pts = [r for r in selected if r["delay"] == delay]
+                plt.scatter([r["rtt_min_ms"] for r in pts],
+                            [r["throughput_mbps"] for r in pts], label=delay, alpha=0.75)
+            plt.title(f"Vazão individual em função do RTT mínimo — {algorithm}")
+            plt.xlabel("RTT mínimo medido (ms)")
+            plt.ylabel("Vazão individual (Mbps)")
+            plt.grid(True, linestyle="--", alpha=0.4)
+            plt.legend(title="Atraso do gargalo")
+            plt.tight_layout()
+            dest = out / f"homogeneos_vazao_por_rtt_{algorithm}.png"
+            plt.savefig(dest, dpi=300)
+            plt.close()
+            print(f"Gráfico: {dest}")
+
+    selected_runs = [r for r in runs if r["campaign"] == "homogeneos"]
+    if selected_runs:
+        plt.figure(figsize=(8.5, 5))
+        for alg in ("Cubic", "TcpCubicRtt"):
+            means, stds = [], []
+            for delay in DELAYS:
+                vals = [r["jain_fairness"] for r in selected_runs
+                        if r["algorithm"] == alg and r["delay"] == delay]
+                means.append(statistics.mean(vals) if vals else float("nan"))
+                stds.append(statistics.stdev(vals) if len(vals) > 1 else 0.0)
+            plt.errorbar(DELAYS, means, yerr=stds, marker="o", capsize=4, label=alg)
+        plt.title("Justiça de Jain — oito fluxos homogêneos")
+        plt.xlabel("Atraso do gargalo")
+        plt.ylabel("Índice de Jain")
+        plt.ylim(0, 1.05)
+        plt.grid(True, linestyle="--", alpha=0.4)
+        plt.legend()
+        plt.tight_layout()
+        dest = out / "homogeneos_indice_jain.png"
+        plt.savefig(dest, dpi=300)
+        plt.close()
+        print(f"Gráfico: {dest}")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--root", default="results/orientador", help="Raiz da campanha")
@@ -196,6 +242,7 @@ def main():
     write_csv(out / "resumo_por_repeticao.csv", runs)
     write_csv(out / "tabela_rtt_x_C_beta.csv", params)
     plot_robustness(runs, out)
+    plot_homogeneous(flows, runs, out)
     print(f"Fluxos: {len(flows)} | execuções: {len(runs)} | tabela parâmetros: {len(params)}")
     print("Observação: RTT mínimo é extraído dos traces RTT (socket), não estimado pelo atraso configurado.")
 
