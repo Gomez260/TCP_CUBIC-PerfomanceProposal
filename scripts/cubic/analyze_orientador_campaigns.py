@@ -181,7 +181,7 @@ def plot_robustness(runs, out):
 
 def plot_homogeneous(flows, runs, out):
     # Cada ponto representa um fluxo individual: vazão em função do RTT mínimo.
-    for algorithm in ("Cubic", "CubicRtt"):
+    for algorithm in ("Cubic", "TcpCubicRtt"):
         selected = [r for r in flows if r["campaign"] == "homogeneos"
                     and r["algorithm"] == algorithm and r["rtt_min_ms"] is not None]
         if selected:
