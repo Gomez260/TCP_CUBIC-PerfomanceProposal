@@ -179,6 +179,81 @@ def plot_robustness(runs, out):
             print(f"Gráfico: {dest}")
 
 
+def read_series(path: Path):
+    points = []
+    if not path.exists():
+        return points
+    for line in path.read_text(errors="replace").splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            try:
+                points.append((float(parts[0]), float(parts[1])))
+            except ValueError:
+                pass
+    return points
+
+
+def interpolate(series, t):
+    if not series or t < series[0][0] or t > series[-1][0]:
+        return None
+    lo, hi = 0, len(series) - 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if series[mid][0] <= t:
+            lo = mid
+        else:
+            hi = mid
+    t0, v0 = series[lo]
+    t1, v1 = series[hi]
+    if t1 == t0:
+        return v1
+    return v0 + (v1 - v0) * (t - t0) / (t1 - t0)
+
+
+def analyze_equivalence(root: Path, out: Path):
+    rows = []
+    base = root / "equivalencia"
+    for run in sorted((base / "Cubic" / "10ms").glob("run_*")):
+        run_id = run.name
+        variant = base / "CubicRtt_A0_G0" / "10ms" / run_id
+        if not variant.exists():
+            continue
+        for idx in range(4):
+            c_file = run / f"CubicExperiment-flow{idx}-cwnd.data"
+            r_file = variant / f"CubicExperiment-flow{idx}-cwnd.data"
+            cs, rs = read_series(c_file), read_series(r_file)
+            if not cs or not rs:
+                rows.append({"run": run_id, "flow": idx, "status": "trace ausente"})
+                continue
+            start = max(cs[0][0], rs[0][0])
+            end = min(cs[-1][0], rs[-1][0])
+            times = sorted({t for t, _ in cs if start <= t <= end} |
+                           {t for t, _ in rs if start <= t <= end})
+            diffs = []
+            for t in times:
+                a, b = interpolate(cs, t), interpolate(rs, t)
+                if a is not None and b is not None:
+                    diffs.append(abs(a - b))
+            if not diffs:
+                rows.append({"run": run_id, "flow": idx, "status": "sem intervalo comum"})
+                continue
+            rmse = math.sqrt(sum(d*d for d in diffs) / len(diffs))
+            scale = statistics.mean([v for t, v in cs if start <= t <= end]) if cs else 0
+            rows.append({"run": run_id, "flow": idx, "status": "comparado",
+                         "cwnd_rmse_bytes": rmse, "cwnd_max_abs_diff_bytes": max(diffs),
+                         "cwnd_rmse_percent_of_mean_cubic": rmse / scale * 100 if scale else None,
+                         "common_samples": len(diffs)})
+    write_csv(out / "equivalencia_cwnd.csv", rows)
+    compared = [r for r in rows if r.get("status") == "comparado"]
+    if compared:
+        print("Equivalência: RMSE CWND médio = "
+              f"{statistics.mean(r['cwnd_rmse_bytes'] for r in compared):.3f} bytes; "
+              "diferença máxima observada = "
+              f"{max(r['cwnd_max_abs_diff_bytes'] for r in compared):.3f} bytes.")
+    else:
+        print("[AVISO] Não foi possível comparar os traces CWND de equivalência.")
+
+
 def plot_homogeneous(flows, runs, out):
     # Cada ponto representa um fluxo individual: vazão em função do RTT mínimo.
     for algorithm in ("Cubic", "TcpCubicRtt"):
@@ -243,6 +318,7 @@ def main():
     write_csv(out / "tabela_rtt_x_C_beta.csv", params)
     plot_robustness(runs, out)
     plot_homogeneous(flows, runs, out)
+    analyze_equivalence(root, out)
     print(f"Fluxos: {len(flows)} | execuções: {len(runs)} | tabela parâmetros: {len(params)}")
     print("Observação: RTT mínimo é extraído dos traces RTT (socket), não estimado pelo atraso configurado.")
 
