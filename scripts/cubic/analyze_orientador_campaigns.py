@@ -111,7 +111,7 @@ def load_campaign(root: Path, duration: float, reference_ms: float, alpha: float
             # Cada enlace de origem recebe uma sub-rede /24 em ordem; o IP
             # da origem é 10.0.<indice>.1. FlowId não identifica o trace.
             octets = row["source"].split(".")
-            flow_index = int(octets[2]) if len(octets) == 4 else -1
+            flow_index = int(octets[2]) - 1 if len(octets) == 4 else -1
             trace = xml.parent / f"CubicExperiment-flow{flow_index}-rtt.data"
             rttmin = read_trace_min(trace)
             x = max(-1.0, min(1.0, rttmin / 1000.0 / (reference_ms / 1000.0) - 1.0)) if rttmin is not None else None
@@ -122,7 +122,7 @@ def load_campaign(root: Path, duration: float, reference_ms: float, alpha: float
                         "c_adapted": c_adapt, "beta_adapted": beta})
             flows.append(row)
             flow_values.append(row["throughput_mbps"])
-            if campaign == "homogeneos" and rttmin is not None:
+            if "CubicRtt" in algorithm and rttmin is not None:
                 params.append({k: row[k] for k in ("scenario","algorithm","delay","run","flow_id",
                               "rtt_min_ms","x","c_adapted","beta_adapted")})
 
