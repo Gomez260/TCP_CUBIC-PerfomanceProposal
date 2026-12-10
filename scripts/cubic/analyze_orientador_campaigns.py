@@ -59,9 +59,10 @@ def parse_flowmonitor(path: Path, duration: float):
         delay_sum = float(f.get("delaySum", "0").replace("ns", "")) / 1e9
         jitter_sum = float(f.get("jitterSum", "0").replace("ns", "")) / 1e9
         rxp = int(f.get("rxPackets", 0))
-        # A simulação mantém a aplicação ativa por aproximadamente duration;
-        # throughput é normalizado pela janela declarada para comparação coerente.
-        throughput = rx * 8 / 1e6 / duration
+        first_rx = float(f.get("timeFirstRxPacket", "0").replace("ns", "")) / 1e9
+        last_rx = float(f.get("timeLastRxPacket", "0").replace("ns", "")) / 1e9
+        active_window = last_rx - first_rx
+        throughput = rx * 8 / 1e6 / active_window if active_window > 0 else 0.0
         rows.append({
             "flow_id": int(fid), "source": info[fid], "tx_bytes": tx, "rx_bytes": rx,
             "tx_packets": txp, "rx_packets": rxp, "lost_packets": lost,
@@ -107,9 +108,10 @@ def load_campaign(root: Path, duration: float, reference_ms: float, alpha: float
 
         flow_values = []
         for row in rows:
-            # Arquivos de trace são numerados pelo índice do fluxo, não pelo FlowId.
-            # No cenário, os fluxos de aplicação são instalados na ordem source0..N-1.
-            flow_index = row["flow_id"] - 1
+            # Cada enlace de origem recebe uma sub-rede /24 em ordem; o IP
+            # da origem é 10.0.<indice>.1. FlowId não identifica o trace.
+            octets = row["source"].split(".")
+            flow_index = int(octets[2]) if len(octets) == 4 else -1
             trace = xml.parent / f"CubicExperiment-flow{flow_index}-rtt.data"
             rttmin = read_trace_min(trace)
             x = max(-1.0, min(1.0, rttmin / 1000.0 / (reference_ms / 1000.0) - 1.0)) if rttmin is not None else None
